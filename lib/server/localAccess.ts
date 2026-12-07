@@ -26,8 +26,27 @@ export async function assertLocalRequest(req: Request, options: {
     catch {
         throw new TravelError('ACCESS_DENIED', 'Invalid Host');
     }
-    check(localHosts.has(host.hostname), 'ACCESS_DENIED', 'Local connections only');
+    const editorOrigin = process.env.TRAVEL_STORY_EDITOR_ORIGIN;
+    const editor = editorOrigin ? new URL(editorOrigin) : null;
+    const isLocal = localHosts.has(host.hostname);
     const origin = req.headers.get('origin');
+    const editorHostMatches = editor && host.hostname === editor.hostname &&
+        (!host.port || host.port === (editor.port || (editor.protocol === 'https:' ? '443' : '80')));
+    const referer = req.headers.get('referer');
+    let refererOrigin: string | undefined;
+    if (referer) {
+        try { refererOrigin = new URL(referer).origin; } catch { /* Invalid referer cannot establish the editor origin. */ }
+    }
+    // The authenticated preview gateway can replace Host with an upstream address.
+    const sameOriginBrowser = req.headers.get('sec-fetch-site') === 'same-origin';
+    const editorBrowserMatches = editor && sameOriginBrowser &&
+        (origin === editor.origin || (!origin && refererOrigin === editor.origin));
+    const remoteEditor = !options.mcp && (editorHostMatches || editorBrowserMatches ||
+        (isLocal && editor && origin === editor.origin));
+    check(remoteEditor || isLocal, 'ACCESS_DENIED', 'Local connections only');
+    if (remoteEditor && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        check(origin === editor?.origin, 'ACCESS_DENIED', 'Editor origin required');
+    }
     if (origin) {
         let parsed: URL;
         try {
@@ -36,7 +55,7 @@ export async function assertLocalRequest(req: Request, options: {
         catch {
             throw new TravelError('ACCESS_DENIED', 'Invalid Origin');
         }
-        check(parsed.host === host.host && ['http:', 'https:'].includes(parsed.protocol), 'ACCESS_DENIED', 'Cross-origin access denied');
+        check(remoteEditor ? parsed.origin === editor?.origin : parsed.host === host.host && ['http:', 'https:'].includes(parsed.protocol), 'ACCESS_DENIED', 'Cross-origin access denied');
     }
     if (options.mcp) {
         const expected = Buffer.from(`Bearer ${await bridgeToken()}`), actual = Buffer.from(req.headers.get('authorization') || '');

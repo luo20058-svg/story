@@ -12,7 +12,10 @@
 // ============================================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { searchPlaces, reverseGeocode, hasSearchKeys } from "@/lib/geocode";
+import { searchPlaces, reverseGeocode, hasSearchKeys, searchPlacesDetailed } from "@/lib/geocode";
+import { destinationSearch } from "@/lib/server/destinationSearch";
+import { TRAVEL_INTERESTS, type Interest } from "@/lib/autoPlan";
+import { chengduExample } from "@/lib/chengduExample";
 
 // 全局滑动窗口限流：最近 10s 内最多 40 次请求
 const WINDOW_MS = 10_000;
@@ -52,6 +55,12 @@ export async function GET(req: NextRequest) {
 
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
   if (!q || q.length > 60) return NextResponse.json({ results: [], configured: hasSearchKeys() });
+  const plan = req.nextUrl.searchParams.get("plan");
+  const example = chengduExample(q);
+
+  if (example && !hasSearchKeys()) {
+    return NextResponse.json({ results: example, configured: false });
+  }
 
   if (!hasSearchKeys()) {
     return NextResponse.json({ results: [], configured: false });
@@ -62,7 +71,17 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const results = await searchPlaces(q);
+    if (plan && Object.hasOwn(TRAVEL_INTERESTS, plan)) {
+      return NextResponse.json({ ...(await destinationSearch(q, plan as Interest,
+        req.nextUrl.searchParams.get("center"))), configured: true });
+    }
+    const destination = /^(.+?)\s*(?:[一二两三四五六七八九十]+|\d{1,2})\s*[日天]游?$/.exec(q)?.[1]?.trim();
+    const results = destination
+      ? (await searchPlacesDetailed({ city: destination, query: `${destination} 景点` })).candidates
+      : await searchPlaces(q);
+    if (!results.length && example) {
+      return NextResponse.json({ results: example, configured: true });
+    }
     return NextResponse.json({ results, configured: true });
   } catch (e) {
     console.error("[geocode] search failed:", e);

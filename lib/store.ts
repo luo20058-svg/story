@@ -40,16 +40,26 @@ export function downloadLegacyBackup() { const raw = localStorage.getItem(LEGACY
     return; const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = 'travel-story-browser-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 export async function refreshTrips() {
     const sequence = ++loadSequence;
-    const res = await fetch('/api/trips', { cache: 'no-store' });
+    const res = await fetch('/api/trips', { cache: 'no-store', referrerPolicy: 'origin' });
+    if (res.status === 401)
+        throw new Error('预览登录已失效，请重新打开预览链接并登录。');
+    if (res.status === 403) {
+        const body = await res.json().catch(() => null);
+        if (body?.error?.code === 'ACCESS_DENIED')
+            throw new Error('应用拒绝了行程请求（403），请通过原预览链接打开。');
+        throw new Error('预览网关拒绝了行程请求（403），请重新打开预览链接。');
+    }
     if (!res.ok)
-        throw new Error('无法读取行程，请检查本地服务');
+        throw new Error(`暂时无法读取行程（${res.status}），请重试。`);
     const db = await res.json();
+    if (!Array.isArray(db.trips))
+        throw new Error('行程接口返回了异常数据，请重试。');
     if (sequence !== loadSequence)
         return;
     const preserved = preserveLegacy();
     cache = db.trips;
     const legacy = legacyTrips();
-    status({ connected: true, legacyAvailable: !db.initialized && cache.length === 0 && legacy.length > 0, legacyPreserved: legacy.some(t => !cache.some(current => current.id === t.id)) });
+    status({ connected: true, error: syncState.connected ? syncState.error : '', legacyAvailable: !db.initialized && cache.length === 0 && legacy.length > 0, legacyPreserved: legacy.some(t => !cache.some(current => current.id === t.id)) });
     // Do not overwrite browser-only legacy data before an explicit import.
     if (preserved && !syncState.legacyAvailable)
         try {
@@ -74,7 +84,7 @@ export function whenSynced() { startSync(); return syncPromise ?? Promise.resolv
 export function subscribe(fn: () => void) { listeners.add(fn); startSync(); return () => { listeners.delete(fn); }; }
 export const getSnapshot = () => cache;
 export const getTrip = (id: string) => cache.find(t => t.id === id) ?? null;
-function action(name: string, input: Record<string, unknown>, tripId?: string): Promise<Record<string, any>> {
+function action(name: string, input: Record<string, unknown>, tripId?: string, expectedRevision?: number): Promise<Record<string, any>> {
     status({ saving: syncState.saving + 1, error: '' });
     const run = async () => {
         await whenSynced();
@@ -83,7 +93,7 @@ function action(name: string, input: Record<string, unknown>, tripId?: string): 
         const trip = tripId ? getTrip(tripId) : null;
         if (tripId && !trip)
             throw new Error('行程不存在，请重新打开页面');
-        const res = await fetch('/api/travel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: name, input: { ...input, ...(tripId ? { tripId, expectedRevision: trip!.revision } : {}), requestId: crypto.randomUUID() } }) });
+        const res = await fetch('/api/travel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: name, input: { ...input, ...(tripId ? { tripId, expectedRevision: expectedRevision ?? trip!.revision } : {}), requestId: crypto.randomUUID() } }) });
         const body = await res.json();
         if (!res.ok) {
             await refreshTrips().catch(() => { });
@@ -124,7 +134,7 @@ export async function createTrip(input: {
 }): Promise<Trip> { return (await action('create_trip', input)).trip; }
 export async function updateTrip(id: string, patch: Partial<Trip>) { return (await action('update_trip', { patch }, id)).trip as Trip; }
 export async function deleteTrip(id: string) { await action('delete_trip', {}, id); }
-export async function editItinerary(tripId: string, operations: Record<string, unknown>[]) { return action('edit_itinerary', { operations }, tripId); }
+export async function editItinerary(tripId: string, operations: Record<string, unknown>[], expectedRevision?: number) { return action('edit_itinerary', { operations }, tripId, expectedRevision); }
 export async function addDay(id: string): Promise<Trip> { return (await editItinerary(id, [{ op: 'add_day' }])).trip; }
 export async function removeDay(id: string, dayId: string) { return editItinerary(id, [{ op: 'remove_day', dayId, stopHandling: 'delete' }]); }
 export async function addStop(id: string, dayId: string, input: Omit<TripStop, 'id' | 'dayId' | 'day' | 'order'>): Promise<Trip> { return (await editItinerary(id, [{ op: 'add_stop', dayId, place: input }])).trip; }
@@ -132,6 +142,9 @@ export async function removeStop(id: string, stopId: string) { return editItiner
 export async function moveStop(id: string, stopId: string, targetDayId: string | null, position: number) { return editItinerary(id, [{ op: 'move_stop', stopId, targetDayId, position }]); }
 export async function setStopTransport(id: string, fromStopId: string, transport: Transport) { const trip = getTrip(id); const seg = trip?.segments.find(s => s.fromStopId === fromStopId); if (!seg)
     throw new Error('路段不存在'); return editItinerary(id, [{ op: 'set_transport', fromStopId, toStopId: seg.toStopId, transport }]); }
+export async function setJournalNote(tripId: string, stopId: string, note: string) {
+    return editItinerary(tripId, [{ op: 'set_journal_note', stopId, note }]);
+}
 export async function addStopMedia(id: string, stopId: string, media: MediaMeta) { return editItinerary(id, [{ op: 'add_media', stopId, media }]); }
 export async function removeStopMedia(id: string, stopId: string, mediaId: string) { return editItinerary(id, [{ op: 'remove_media', stopId, mediaId }]); }
 export async function setSegmentRoute(id: string, fromStopId: string, seg: TripSegment) { return editItinerary(id, [{ op: 'set_route', segmentId: seg.id, fromStopId, toStopId: seg.toStopId, transport: seg.transport, route: seg.route, distance: seg.distance, duration: seg.duration, routeInfo: seg.routeInfo }]); }

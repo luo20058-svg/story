@@ -1,10 +1,11 @@
+import type { JournalPublication } from '../journalPublication.ts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { applyOperations, check, date, dayCount, makeTrip, normalize, patchTrip, place, shiftDate, text, TravelError, uid } from '../domain/itinerary.ts';
 import { validateTrip } from '../domain/validateTrip.ts';
 import { migrateTrip } from './tripMigration.ts';
-import type { Trip, Transport, TripStop } from '../types.ts';
+import type { MediaMeta, Trip, Transport, TripStop } from '../types.ts';
 import { calculateSegmentRoute, type SegmentRouteResult } from './routeCalculation.ts';
 type RequestRecord = {
     fingerprint: string;
@@ -17,6 +18,9 @@ type Database = {
     requests: Record<string, RequestRecord>;
     initialized: boolean;
     planOwners?: Record<string,string>;
+    journalShares?: Record<string, string>;
+    journalPublications?: Record<string, JournalPublication>;
+    journalInvites?: Record<string, string>;
 };
 const recoverablePlanErrors = new Set(['VIEW_NOT_CONNECTED','VIEW_NOT_READY','VIEW_FAILED','COMMAND_EXPIRED','PRESENTATION_FAILED','TASK_INTERRUPTED','TASK_FAILED']);
 export const isRecoverablePlanError = (code?:string) => recoverablePlanErrors.has(code ?? '');
@@ -131,6 +135,108 @@ export class TravelService {
         }
     }
     snapshot() { return this.serial(async () => { const db = await this.read(); return { trips: db.trips.map(trip=>({...trip,...(this.isPlanTaskActive(trip.id)?{agentTaskActive:true}:{})})), initialized: db.initialized }; }); }
+    journalShare(tripId: string, action: 'read' | 'publish' | 'revoke', publication?: JournalPublication) {
+        return this.serial(async () => {
+            const db = await this.read();
+            const trip = db.trips.find(t => t.id === tripId);
+            check(trip, 'TRIP_NOT_FOUND', 'Trip not found');
+            const shares = db.journalShares ??= {};
+            const existing = Object.keys(shares).find(token => shares[token] === tripId);
+            if (action === 'read') return existing ?? null;
+            if (action === 'publish') {
+                check(trip.stops.length > 0, 'INVALID_INPUT', 'Add a stop before sharing');
+                check(publication, 'INVALID_INPUT', 'Choose what to publish');
+                const token = existing ?? randomBytes(24).toString('hex');
+                shares[token] = tripId;
+                (db.journalPublications ??= {})[token] = publication;
+                await this.write(db);
+                return token;
+            }
+            if (existing) {
+                delete shares[existing];
+                if (db.journalPublications) delete db.journalPublications[existing];
+                await this.write(db);
+            }
+            return null;
+        });
+    }
+
+    journalPublication(token: string) {
+        return this.serial(async () => (await this.read()).journalPublications?.[token] ?? null);
+    }
+
+    sharedJournal(token: string) {
+        if (!/^[a-f0-9]{48}$/.test(token)) return Promise.resolve(null);
+        return this.serial(async () => {
+            const db = await this.read();
+            const trip = db.trips.find(t => t.id === db.journalShares?.[token]);
+            const publication = db.journalPublications?.[token];
+            if (!trip || !publication) return trip ?? null;
+            const visible = new Set(publication.stopIds);
+            const notes = new Set(publication.noteIds);
+            const media = new Set(publication.mediaIds);
+            const stops = trip.stops.filter(stop => visible.has(stop.id)).map(stop => ({
+                id: stop.id, dayId: stop.dayId, day: stop.day, order: stop.order,
+                name: stop.name, city: stop.city, latitude: stop.latitude, longitude: stop.longitude, type: stop.type,
+                media: stop.media?.filter(item => media.has(item.id)),
+                journalNote: [
+                    notes.has(stop.id) && stop.journalNote,
+                    ...(stop.guestNotes ?? []).filter(note => notes.has(note.id)).map(note => note.text),
+                ].filter(Boolean).join('\n\n'),
+            }));
+            const segments = trip.segments.filter(leg => visible.has(leg.fromStopId) && visible.has(leg.toStopId));
+            const cover = stops.some(stop => stop.media?.some(item => item.id === publication.coverId && item.kind === 'image'));
+            return { ...trip, name: publication.title, description: undefined, stops, segments,
+                journalCoverId: cover ? publication.coverId : undefined };
+        });
+    }
+
+    journalInvite(tripId: string, action: 'read' | 'create' | 'revoke') {
+        return this.serial(async () => {
+            const db = await this.read();
+            check(db.trips.some(trip => trip.id === tripId), 'TRIP_NOT_FOUND', 'Trip not found');
+            const invites = db.journalInvites ??= {};
+            const token = Object.keys(invites).find(key => invites[key] === tripId);
+            if (action === 'read') return token ?? null;
+            if (action === 'revoke') {
+                if (token) { delete invites[token]; await this.write(db); }
+                return null;
+            }
+            if (token) return token;
+            const created = randomBytes(24).toString('hex');
+            invites[created] = tripId;
+            await this.write(db);
+            return created;
+        });
+    }
+
+    invitedStops(token: string) {
+        return this.serial(async () => {
+            const db = await this.read();
+            const trip = db.trips.find(trip => trip.id === db.journalInvites?.[token]);
+            return trip?.stops.map(({ id, name, day }) => ({ id, name, day })) ?? null;
+        });
+    }
+
+    addGuestRecord(token: string, stopId: string, record: { note: string } | { media: MediaMeta }) {
+        return this.serial(async () => {
+            const db = await this.read();
+            const trip = db.trips.find(trip => trip.id === db.journalInvites?.[token]);
+            const stop = trip?.stops.find(stop => stop.id === stopId);
+            check(trip && stop, 'STOP_NOT_FOUND', 'Invitation or stop not found');
+            if ('note' in record) {
+                check((stop.guestNotes?.length ?? 0) < 50, 'INVALID_INPUT', 'This stop has reached the guest note limit');
+                (stop.guestNotes ??= []).push({ id: uid('guest'), text: text(record.note, 'note', 2000) });
+            } else {
+                check((stop.media?.length ?? 0) < 50, 'INVALID_INPUT', 'This stop has reached the media limit');
+                (stop.media ??= []).push(record.media);
+            }
+            trip.revision = (trip.revision ?? 0) + 1;
+            await this.write(db);
+            this.notify();
+        });
+    }
+
     releaseTaskReceipts(taskId: string) {
         check(/^plan_[a-f0-9]{32}$/.test(taskId),'INVALID_INPUT','Invalid task ID');
         return this.serial(async()=>{
@@ -253,6 +359,15 @@ export class TravelService {
                 check(Number.isInteger(input.expectedRevision) && input.expectedRevision === trip.revision, 'REVISION_CONFLICT', `Trip changed; reload before editing (current revision ${trip.revision})`);
                 if (action === 'delete_trip') {
                     db.trips = db.trips.filter(t => t.id !== trip.id);
+                    for (const [token, tripId] of Object.entries(db.journalShares ?? {})) {
+                        if (tripId === trip.id) {
+                            delete db.journalShares![token];
+                            if (db.journalPublications) delete db.journalPublications[token];
+                        }
+                    }
+                    for (const [token, tripId] of Object.entries(db.journalInvites ?? {})) {
+                        if (tripId === trip.id) delete db.journalInvites![token];
+                    }
                     result = { tripId: trip.id, deleted: true, revision: trip.revision };
                 }
                 else {
@@ -266,7 +381,7 @@ export class TravelService {
                             check(op && typeof op === 'object', 'INVALID_INPUT', 'Invalid operation');
                             if (source === 'mcp') {
                                 check(!op.place, 'INVALID_INPUT', 'Use a search candidateId');
-                                check(!['add_media', 'remove_media', 'set_route'].includes(op.op), 'INVALID_INPUT', 'Internal web operation');
+                                check(!['add_media', 'remove_media', 'set_route', 'set_journal_note'].includes(op.op), 'INVALID_INPUT', 'Internal web operation');
                             }
                             if (op.candidateId) {
                                 check(['add_stop', 'update_stop'].includes(op.op), 'INVALID_INPUT', 'Unexpected candidateId');

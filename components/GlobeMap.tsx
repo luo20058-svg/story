@@ -8,13 +8,15 @@
 //   1. 默认：整幅背景 = 缓慢自转的地球，不可交互，滚轮穿透给页面滚动；
 //   2. 足迹模式（ref.enterFootprints()）：同一个地球实例不停场——
 //      停止自转、开放拖拽/缩放、easeTo padding 让球体滑到左侧，
-//      小红旗淡入。退出时镜头（中心/缩放/padding）完整复位再恢复自转。
+//      地标淡入。退出时镜头（中心/缩放/padding）完整复位再恢复自转。
 //      全程没有路由跳转、没有重建地图。
 //
-// 小红旗纯展示：每一个行程地点一面旗，不可点击。
+// 地标纯展示：每个行程地点一个地标，不可点击。
 // 底图复用叙事极简矢量样式，仅把投影改成 globe。
 // ============================================================
 
+import { CityBadge } from "./CityBadge";
+import type { StopType } from "@/lib/types";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -26,12 +28,14 @@ import { absolutizeStyle } from "@/lib/map/engine";
 // 否则矢量瓦片（国际模式）不渲染。见 scripts/copy-maplibre-worker.mjs。
 maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
 
-/** 足迹模式插旗的地点：每一段旅程的每一个地点各一面旗 */
+/** 足迹模式展示的地点 */
 export interface GlobeMarker {
   id: string;
   longitude: number;
   latitude: number;
   name: string;
+  city?: string;
+  type: StopType;
 }
 
 /** 命令式 API：主页「我的足迹」按钮驱动模式切换 */
@@ -62,8 +66,8 @@ interface Props {
    *  （建筑/道路细节都出来），任何级别都保持地球形态 */
   footprintsZoom?: { min: number; max: number };
   markers?: GlobeMarker[];
-  /** 旗帜层淡入/淡出（CSS 过渡），足迹模式开启时传 true */
-  showFlags?: boolean;
+  /** 地标层淡入/淡出（CSS 过渡），足迹模式开启时传 true */
+  showLandmarks?: boolean;
   className?: string;
   ref?: React.Ref<GlobeHandle>;
 }
@@ -71,9 +75,9 @@ interface Props {
 const R = Math.PI / 180;
 const ZERO_PADDING: maplibregl.PaddingOptions = { left: 0, top: 0, right: 0, bottom: 0 };
 
-/** 屏幕上的一面旗（仅可见半球的点会生成） */
-interface FlagPos {
-  id: string;
+/** 屏幕上的一个地标（仅可见半球的点会生成） */
+interface LandmarkPosition {
+  stop: GlobeMarker;
   x: number;
   y: number;
 }
@@ -90,7 +94,7 @@ export function GlobeMap({
   footprintsPadding,
   footprintsZoom = { min: 1.4, max: 8 },
   markers = [],
-  showFlags = false,
+  showLandmarks = false,
   className = "",
   ref,
 }: Props) {
@@ -107,13 +111,13 @@ export function GlobeMap({
   zoomRangeRef.current = { min: minZoom, max: maxZoom };
   const paddingRef = useRef(padding);
   paddingRef.current = padding;
-  const flagsVisibleRef = useRef(showFlags);
-  flagsVisibleRef.current = showFlags;
+  const landmarksVisibleRef = useRef(showLandmarks);
+  landmarksVisibleRef.current = showLandmarks;
   const footprintsPadRef = useRef(footprintsPadding);
   footprintsPadRef.current = footprintsPadding;
   const footprintsZoomRef = useRef(footprintsZoom);
   footprintsZoomRef.current = footprintsZoom;
-  const [flags, setFlags] = useState<FlagPos[]>([]);
+  const [positions, setLandmarks] = useState<LandmarkPosition[]>([]);
 
   useImperativeHandle(
     ref,
@@ -204,7 +208,7 @@ export function GlobeMap({
       map.resize();
       const normalPadding = paddingRef.current?.() ?? ZERO_PADDING;
       initialPadRef.current = normalPadding;
-      map.setPadding(flagsVisibleRef.current
+      map.setPadding(landmarksVisibleRef.current
         ? footprintsPadRef.current?.() ?? ZERO_PADDING
         : normalPadding);
     });
@@ -214,18 +218,18 @@ export function GlobeMap({
       (window as unknown as { __tsGlobe?: maplibregl.Map }).__tsGlobe = map;
     }
 
-    // ---- 自转 + 旗子投影（共用一个 rAF 循环）----
-    // 自转/滑动会改变所有旗子的屏幕位置，所以投影更新必须挂在
+    // ---- 自转 + 标记投影（共用一个 rAF 循环）----
+    // 自转/滑动会改变所有标记的屏幕位置，所以投影更新必须挂在
     // 同一帧循环里，不能只在 move 事件里做。
     let raf = 0;
     let lastTs = 0;
-    const updateFlags = () => {
+    const updateLandmarks = () => {
       const list = markersRef.current;
       if (!list.length) return;
-      const next: FlagPos[] = [];
+      const next: LandmarkPosition[] = [];
       for (const m of list) {
         // 问 MapLibre 自己的遮挡判定（球背面/切线地平线外即隐藏）：
-        // project() 会把背面点镜像到球面上，不裁掉旗子会浮在球缘外。
+        // project() 会把背面点镜像到球面上，不裁掉标记会浮在球缘外。
         let visible: boolean;
         try {
           visible = !map._camera.transform.isLocationOccluded(new maplibregl.LngLat(m.longitude, m.latitude));
@@ -239,9 +243,9 @@ export function GlobeMap({
         }
         if (!visible) continue;
         const p = map.project([m.longitude, m.latitude]);
-        next.push({ id: m.id, x: p.x, y: p.y });
+        next.push({ stop: m, x: p.x, y: p.y });
       }
-      setFlags(next);
+      setLandmarks(next);
     };
     const tick = (ts: number) => {
       raf = requestAnimationFrame(tick);
@@ -253,7 +257,7 @@ export function GlobeMap({
         const lng = ((((c.lng + (dt / 1000) * rotateSpeed + 180) % 360) + 360) % 360) - 180;
         map.jumpTo({ center: [lng, c.lat] });
       }
-      updateFlags();
+      updateLandmarks();
     };
     raf = requestAnimationFrame(tick);
 
@@ -271,25 +275,14 @@ export function GlobeMap({
     <div className={`globe ${className}`}>
       <div ref={containerRef} className="globe-canvas" />
       {markers.length > 0 && (
-        <div className={`globe-flags${showFlags ? " on" : ""}`}>
-          {flags.map((f) => (
-            <span key={f.id} className="globe-flag" style={{ left: f.x, top: f.y }}>
-              <FlagSvg />
+        <div className={`globe-landmarks${showLandmarks ? " on" : ""}`}>
+          {positions.map((f) => (
+            <span key={f.stop.id} className="globe-landmark" title={f.stop.name} style={{ left: f.x, top: f.y }}>
+              <CityBadge stop={f.stop} />
             </span>
           ))}
         </div>
       )}
     </div>
-  );
-}
-
-/** 小红旗：三角旗面 + 旗杆，朱砂红，与已行驶路线同色 */
-function FlagSvg() {
-  return (
-    <svg width="22" height="30" viewBox="0 0 22 30" fill="none" aria-hidden="true">
-      <line x1="3" y1="4" x2="3" y2="29" stroke="#26211a" strokeWidth="2" strokeLinecap="round" />
-      <path d="M3 4 C8 1.5 14 1.5 20 4 L 16.5 8.5 C 12 6.5 7 6.5 3 9 Z" fill="#e4572e" />
-      <circle cx="3" cy="3" r="2" fill="#26211a" />
-    </svg>
   );
 }

@@ -21,6 +21,7 @@ export function validateTrip(value: unknown, current = true): asserts value is T
     for (const s of t.stops) {
         place(s);
         check(id(s.id) && t.days.some(d => d.id === s.dayId) && Number.isInteger(s.day) && Number.isInteger(s.order) && s.order >= 0, 'STORAGE_CORRUPT', 'Invalid stop');
+        check(s.journalNote === undefined || typeof s.journalNote === 'string' && s.journalNote.length <= 2000, 'STORAGE_CORRUPT', 'Invalid journal note');
         if (s.media)
             check(Array.isArray(s.media) && s.media.every(m => id(m.id) && ['image', 'video'].includes(m.kind) && typeof m.name === 'string' && Number.isFinite(m.createdAt)), 'STORAGE_CORRUPT', 'Invalid media');
     }

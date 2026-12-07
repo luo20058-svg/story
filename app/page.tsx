@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { tripCity } from "@/lib/cityTheme";
 import { useTrips } from "@/lib/useStore";
 import { deleteTrip, formatDateCN, tripDays, editItinerary } from "@/lib/store";
 
@@ -18,7 +19,7 @@ export default function HomePage() {
   const globeRef = useRef<GlobeHandle>(null);
   const tripsSectionRef = useRef<HTMLDivElement>(null);
 
-  // 足迹数据：每一段旅程的每一个地点各一面旗（与旅行记录卡片同源，不去重）
+  // 足迹数据：每一段旅程的每一个地点各有一个地标（与旅行记录卡片同源，不去重）
   const markers = useMemo<GlobeMarker[]>(() => {
     const list: GlobeMarker[] = [];
     for (const t of trips) {
@@ -28,6 +29,8 @@ export default function HomePage() {
           longitude: s.longitude,
           latitude: s.latitude,
           name: s.name,
+          city: s.city,
+          type: s.type,
         });
       }
     }
@@ -129,7 +132,7 @@ export default function HomePage() {
               : undefined
           }
           markers={markers}
-          showFlags={footprints}
+          showLandmarks={footprints}
         />
         <div className="hero-veil" />
 
@@ -245,11 +248,12 @@ export default function HomePage() {
                   key={t.id}
                   href={`/trip/${t.id}`}
                   className="trip-card fade-up"
+                  data-city-theme={tripCity(t)?.id}
                   style={{ animationDelay: `${i * 70}ms` }}
                 >
                   <div
                     className="trip-card-cover"
-                    style={{ background: coverGradient(t.coverHue ?? 20) }}
+                    style={tripCity(t) ? undefined : { background: coverGradient(t.coverHue ?? 20) }}
                   >
                     <span className="font-mono trip-card-no">
                       N°{String(i + 1).padStart(2, "0")}

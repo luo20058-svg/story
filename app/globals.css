@@ -911,9 +911,8 @@ body::before {
   background: transparent;
 }
 
-/* 小红旗层：整体不拦截指针（拖拽/滚动穿透给地球），旗子本身可点。
-   默认隐藏，足迹模式（.on）淡入 */
-.globe-flags {
+/* 足迹地标层的指针事件传给底图，进入足迹模式后淡入。 */
+.globe-landmarks {
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -922,19 +921,16 @@ body::before {
   opacity: 0;
   transition: opacity 0.55s ease;
 }
-.globe-flags.on {
+.globe-landmarks.on {
   opacity: 1;
   /* 等地球滑到位再淡入 */
   transition-delay: 0.55s;
 }
-.globe-flag {
+.globe-landmark {
   position: absolute;
-  /* 旗杆尖端落在坐标点上（svg 22x30，杆底约在 x=3,y=29） */
-  transform: translate(-3px, -29px);
-  line-height: 0;
-  filter: drop-shadow(0 2px 4px rgba(38, 33, 26, 0.3));
-  /* 纯展示，不吃指针 */
+  transform: translate(-50%, -92%);
   pointer-events: none;
+  filter: drop-shadow(0 2px 5px #26211a3b);
 }
 
 /* ============================================================
@@ -2108,3 +2104,173 @@ body::before {
 @media (max-width:640px) { .agent-search-panel { right:12px; bottom:78px; width:min(340px,calc(100vw - 24px)); } .agent-search-panel-content { max-height:45vh; } }
 @media (prefers-reduced-motion:reduce) { .agent-search-panel-dot.is-running { animation:none; } }
 .agent-search-panel-live { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+/* 途中记录与分享手账 */
+.journal-shell {
+  width: min(100% - 32px, 1200px);
+  margin-inline: auto;
+  padding-block: clamp(24px, 6vw, 72px);
+}
+.journal-editor { max-width: 560px; }
+.journal-shell h1,
+.journal-shell h2,
+.journal-dialog h2 { margin: 0 0 12px; overflow-wrap: anywhere; }
+.journal-heading { margin-bottom: 24px; }
+.journal-heading h1,
+.journal-editor h1 { font-size: clamp(30px, 7vw, 58px); line-height: 1.15; }
+.journal-heading p { margin: 0 0 10px; }
+.journal-back { display: inline-block; margin-bottom: 20px; }
+.journal-capture,
+.journal-story {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(16px, 3vw, 28px);
+  background: var(--paper, #faf6ee);
+  color: var(--ink, #26221c);
+  min-width: 0;
+}
+.journal-capture { margin-top: 16px; }
+.journal-shell label,
+.journal-dialog label { display: block; margin-bottom: 8px; font-weight: 650; }
+.journal-shell textarea,
+.journal-shell select,
+.journal-dialog input {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper, #faf6ee);
+  color: var(--ink, #26221c);
+  font: inherit;
+  font-size: 16px;
+}
+.journal-shell textarea { resize: vertical; }
+.journal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.journal-actions .btn,
+.stop-journal-link { min-height: 44px; }
+.journal-status { min-height: 1.4em; margin: 8px 0 0; }
+.journal-assets { overflow-wrap: anywhere; padding-left: 22px; }
+.stop-journal-link { display: inline-flex; align-items: center; padding-inline: 8px; text-decoration: underline; }
+.journal-dialog {
+  width: min(100% - 28px, 540px);
+  max-height: calc(100dvh - 28px);
+  padding: clamp(16px, 5vw, 32px);
+  background: var(--paper, #faf6ee);
+  color: var(--ink, #26221c);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.journal-dialog::backdrop { background: #0009; }
+.journal-dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.journal-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+.journal-map { position: relative; min-height: 410px; border-radius: 16px; overflow: hidden; }
+.journal-story { display: flex; flex-direction: column; }
+.journal-story h2 { font-size: clamp(24px, 4vw, 36px); line-height: 1.2; }
+.journal-story .journal-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-story video,
+.journal-story img { width: 100%; max-height: 340px; object-fit: contain; border-radius: 10px; background: #171714; }
+.journal-controls { padding-top: 8px; }
+.journal-index { display: flex; gap: 8px; overflow-x: auto; padding: 16px 2px; }
+.journal-index button {
+  flex: 0 0 auto;
+  min-height: 52px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+.journal-index button span { display: block; font-size: 12px; }
+.journal-index button[aria-current],
+.journal-story button[aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
+@media (max-width: 720px) {
+  .journal-grid { grid-template-columns: minmax(0, 1fr); }
+  .journal-map { min-height: clamp(220px, 38vh, 340px); }
+}
+.journal-map > .map-canvas { position: absolute; inset: 0; }
+
+.auto-plan fieldset { border: 0; margin: 0; padding: 0; }
+.auto-plan fieldset > label { margin-top: 12px; }
+.auto-plan select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.auto-plan .auto-plan-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.auto-plan-check input { width: 18px; height: 18px; flex: 0 0 auto; }
+.auto-plan-preview { border-top: 1px solid var(--line); margin-top: 12px; overflow-wrap: anywhere; }
+.auto-plan-preview > div { margin: 12px 0; }
+.auto-plan-preview span { margin-inline-start: 8px; font-size: 0.85rem; }
+.auto-plan-preview ol { padding-inline-start: 24px; margin: 4px 0; }
+.auto-plan-preview { max-height: 34dvh; overflow-y: auto; }
+
+.publication-stops { max-height: 28dvh; overflow: auto; margin-block: 10px; border-block: 1px solid var(--line); }
+.publication-stops label { margin: 0; }
+.publication-item { margin-left: 20px !important; overflow-wrap: anywhere; font-size: .9rem; }
+.journal-cover { display: block; width: 100%; max-height: 360px; object-fit: cover; border-radius: 16px; margin-bottom: 18px; }
+.auto-plan details { max-height: 22dvh; overflow-y: auto; }
+.auto-plan summary { cursor: pointer; min-height: 36px; padding-block: 6px; }
+.planner-lock { padding-inline: 8px; }
+
+@media (max-width: 640px) {
+  .plan-topbar .topbar-actions { flex: 1 1 100%; min-width: 0; max-width: 100%; margin-left: 0; }
+}
+
+[data-city-theme="chengdu"] { --city-primary: #28654b; --city-paper: #edf2e7; --city-detail: #d5ad5d; }
+[data-city-theme="hangzhou"] { --city-primary: #216371; --city-paper: #e8f1ee; --city-detail: #8bb8ad; }
+[data-city-theme="paris"] { --city-primary: #823e57; --city-paper: #f8edf0; --city-detail: #d79da8; }
+[data-city-theme="shanghai"] { --city-primary: #284d73; --city-paper: #e9eff5; --city-detail: #b78554; }
+[data-city-theme="beijing"] { --city-primary: #8d302a; --city-paper: #f9efe2; --city-detail: #c39b58; }
+[data-city-theme="tokyo"] { --city-primary: #52518e; --city-paper: #f3edf8; --city-detail: #e3a1b2; }
+[data-city-theme="kyoto"] { --city-primary: #923a2c; --city-paper: #f8eee3; --city-detail: #b3a27c; }
+[data-city-theme="london"] { --city-primary: #344a68; --city-paper: #edf0f4; --city-detail: #9f775c; }
+[data-city-theme="new-york"] { --city-primary: #23605e; --city-paper: #e9f2ee; --city-detail: #d2aa68; }
+[data-city-theme="changsha"] { --city-primary: #94461d; --city-paper: #fbefe1; --city-detail: #e5a864; }
+
+.city-surface[data-city-theme], .trip-card[data-city-theme] {
+  --paper: var(--city-paper);
+  --paper-2: color-mix(in srgb, var(--city-paper) 86%, var(--city-primary));
+  --ink: color-mix(in srgb, #172119 74%, var(--city-primary));
+  --ink-2: color-mix(in srgb, #353831 70%, var(--city-primary));
+  --muted: color-mix(in srgb, var(--ink) 71%, var(--paper));
+  --line: color-mix(in srgb, var(--city-primary) 27%, var(--paper));
+  --accent: var(--city-primary);
+  --accent-2: color-mix(in srgb, var(--city-primary) 76%, #111);
+  color: var(--ink);
+}
+.city-surface[data-city-theme] { background: var(--paper); }
+.city-surface[data-city-theme] .plan-topbar { background: var(--paper); }
+.city-surface[data-city-theme] .topbar-title h1,
+.journal-themed[data-city-theme] .journal-heading h1 { color: var(--city-primary); }
+.city-surface[data-city-theme] .btn:not(.btn-ghost) { background: var(--city-primary); border-color: var(--city-primary); }
+.city-surface[data-city-theme] .btn:not(.btn-ghost):hover { background: var(--accent-2); border-color: var(--accent-2); }
+.journal-themed { min-height: 100dvh; }
+.journal-themed[data-city-theme] .journal-story { background: color-mix(in srgb, var(--paper) 72%, white); }
+.trip-card[data-city-theme] .trip-card-cover {
+  background: linear-gradient(136deg, var(--city-primary), color-mix(in srgb, var(--city-primary) 69%, var(--city-detail)));
+}
+.city-badge {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1.5px solid var(--city-primary, var(--line));
+  border-radius: 50%;
+  background: var(--city-paper, var(--paper));
+  color: var(--city-primary, var(--ink));
+  font-size: 20px;
+  line-height: 1;
+}
+.city-eiffel {
+  width: 19px;
+  height: 24px;
+  background: currentColor;
+  clip-path: polygon(47% 0,53% 0,57% 40%,66% 60%,80% 86%,95% 100%,70% 100%,62% 87%,58% 82%,42% 82%,38% 87%,30% 100%,5% 100%,20% 86%,34% 60%,43% 40%);
+}

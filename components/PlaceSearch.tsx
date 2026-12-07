@@ -20,7 +20,6 @@ export function PlaceSearch({
   const [highlight, setHighlight] = useState(0);
   /** 结果框朝上展开（输入框太靠近视口底部时，免得结果被挡还要手动滚） */
   const [dropUp, setDropUp] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
 
   // 打开搜索框时，把它滚进可视区（在行程尾部添加地点时尤其重要）
@@ -44,10 +43,8 @@ export function PlaceSearch({
       return;
     }
     setLoading(true);
+    const c = new AbortController();
     const timer = setTimeout(() => {
-      abortRef.current?.abort();
-      const c = new AbortController();
-      abortRef.current = c;
       // 走服务端代理：key 不进前端；未配置 key 时服务端返回 configured:false
       fetch(`/api/geocode?q=${encodeURIComponent(term)}`, { signal: c.signal })
         .then((res) => (res.ok ? res.json() : { results: [], configured: true }))
@@ -57,9 +54,12 @@ export function PlaceSearch({
           setHighlight(0);
         })
         .catch(() => {})
-        .finally(() => setLoading(false));
+        .finally(() => { if (!c.signal.aborted) setLoading(false); });
     }, 280);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      c.abort();
+    };
   }, [q]);
 
   useEffect(() => {
@@ -103,7 +103,8 @@ export function PlaceSearch({
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={onKey}
-        placeholder="搜索地点，国内外都行，例如：埃菲尔铁塔、外滩…"
+        aria-label="搜索景点或目的地"
+        placeholder="搜索景点，例如成都三日游、外滩"
       />
       {loading && <div className="search-hint font-mono">搜索中…</div>}
       {!loading && results.length > 0 && (

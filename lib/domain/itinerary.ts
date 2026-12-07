@@ -102,7 +102,7 @@ export function applyOperations(trip: Trip, operations: Operation[], web = false
     const findDay = (id: unknown) => { const d = trip.days.find(d => d.id === resolve(id)); check(d, 'DAY_NOT_FOUND', 'Day not found'); return d; };
     const findStop = (id: unknown) => { const s = trip.stops.find(s => s.id === resolve(id)); check(s, 'STOP_NOT_FOUND', 'Stop not found'); return s; };
     const position = (value: unknown, max: number) => { const n = value === undefined ? max : value; check(Number.isInteger(n) && Number(n) >= 0 && Number(n) <= max, 'INVALID_INPUT', 'Invalid insertion position'); return Number(n); };
-    const insert = (s: TripStop, dayId: string, p: unknown) => { const others = trip.stops.filter(x => x.id !== s.id && x.dayId === dayId); others.splice(position(p, others.length), 0, s); s.dayId = dayId; others.forEach((x, i) => x.order = i); };
+    const insert = (s: TripStop, dayId: string, p: unknown) => { const others = trip.stops.filter(x => x.id !== s.id && x.dayId === dayId).sort((a, b) => a.order - b.order); others.splice(position(p, others.length), 0, s); s.dayId = dayId; others.forEach((x, i) => x.order = i); };
     const before = new Map(trip.segments.filter(s => s.route).map(s => [s.id, JSON.stringify(s.route)]));
     const results: Record<string, unknown>[] = [];
     for (const op of operations) {
@@ -182,6 +182,13 @@ export function applyOperations(trip: Trip, operations: Operation[], web = false
             case 'move_stop': {
                 const s = findStop(op.stopId), d = findDay(op.targetDayId ?? s.dayId);
                 insert(s, d.id, op.position);
+                if (op.planningLocked !== undefined || op.visitTime !== undefined) {
+                    check(web && typeof op.planningLocked === 'boolean' &&
+                        (op.visitTime === null || typeof op.visitTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(op.visitTime)),
+                        'INVALID_INPUT', 'Invalid reservation');
+                    s.planningLocked = op.planningLocked || undefined;
+                    s.visitTime = op.visitTime || undefined;
+                }
                 r.stopId = s.id;
                 break;
             }
@@ -201,6 +208,14 @@ export function applyOperations(trip: Trip, operations: Operation[], web = false
                 const d = findDay(op.dayId);
                 d.weather = op.weather === null ? undefined : weather(op.weather);
                 r.dayId = d.id;
+                break;
+            }
+            case 'set_journal_note': {
+                check(web, 'INVALID_INPUT', 'Internal web operation');
+                const s = findStop(op.stopId);
+                check(typeof op.note === 'string' && op.note.length <= 2000, 'INVALID_INPUT', 'Invalid journal note');
+                s.journalNote = op.note.trim() || undefined;
+                r.stopId = s.id;
                 break;
             }
             case 'add_media': {

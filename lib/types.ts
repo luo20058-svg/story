@@ -104,6 +104,10 @@ export interface TripStop {
   order: number;
   /** 该地点上传的图片/视频素材元数据；二进制保存在服务端 data/media/ */
   media?: MediaMeta[];
+  journalNote?: string;
+  guestNotes?: { id: string; text: string }[];
+  visitTime?: string;
+  planningLocked?: boolean;
 }
 
 /** 素材元数据。二进制本体由 /api/media 写入服务端，不进入 localStorage */
@@ -135,6 +139,7 @@ export interface TripSegment {
 export interface Trip {
   /** Transient UI snapshot flag; never persisted as trip content. */
   agentTaskActive?: boolean;
+  journalCoverId?: string;
   revision?: number;
   id: string;
   name: string;

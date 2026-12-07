@@ -1,7 +1,10 @@
 "use client";
 
+import { tripCity } from "@/lib/cityTheme";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { AutoPlan } from "@/components/AutoPlan";
+import { JournalShare } from "@/components/JournalShare";
 import { useParams, useRouter } from "next/navigation";
 import { useTrip } from "@/lib/useStore";
 import {
@@ -222,7 +225,7 @@ export default function TripPage() {
   }
 
   return (
-    <main className="plan">
+    <main className="plan city-surface" data-city-theme={tripCity(trip)?.id}>
       <header className="plan-topbar">
         <Link href="/" className="topbar-back font-mono">
           ← 所有旅行
@@ -232,6 +235,11 @@ export default function TripPage() {
           <h1 className="font-display">{trip.name}</h1>
         </div>
         <div className="topbar-actions">
+          <AutoPlan key={trip.id} trip={trip} />
+          {trip.stops.length > 0 && <>
+            <Link className="btn btn-ghost btn-sm" href={`/trip/${trip.id}/journal`}>途中记录</Link>
+            <JournalShare trip={trip} />
+          </>}
           <button
             className="btn btn-ghost btn-sm"
             disabled={trip.stops.length < 2}

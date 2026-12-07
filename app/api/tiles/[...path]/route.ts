@@ -15,7 +15,7 @@
 //   3. 回源          tiles.openfreemap.org      （成功后写入磁盘散片缓存）
 //
 // TileJSON 特殊处理：缓存原始版本 24h，回源失败用陈旧缓存兜底（离线
-// 也能开图）；返回前把 tiles[] 的源站域名改写成当前 origin。
+// 也能开图）；返回前把 tiles[] 的源站域名改写成同源路径。
 // ============================================================
 
 import { NextRequest } from "next/server";
@@ -41,15 +41,13 @@ const H_PBF: HeadersInit = {
 // 入口
 // ------------------------------------------------------------
 
-export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+export async function GET(_req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path: segs } = await ctx.params;
   const rel = segs.join("/"); // Next 已解码（如 "fonts/Noto Sans Bold/0-255.pbf"）
   if (!rel || rel.includes("..") || rel.includes("\\")) {
     return new Response("bad path", { status: 400 });
   }
-  const origin = req.nextUrl.origin;
-
-  if (rel === "planet") return serveTileJSON(origin);
+  if (rel === "planet") return serveTileJSON();
   if (rel.endsWith(".pbf")) return servePbf(rel);
   return new Response("not found", { status: 404 });
 }
@@ -117,7 +115,7 @@ async function fetchUpstream(rel: string, retry = 1): Promise<Buffer | null> {
 // TileJSON：缓存 24h，回源失败用陈旧缓存；tiles[] 改写为本代理
 // ------------------------------------------------------------
 
-async function serveTileJSON(origin: string): Promise<Response> {
+async function serveTileJSON(): Promise<Response> {
   let raw = await readFileSafe(TILEJSON_CACHE);
   let stale = true;
   if (raw) {
@@ -141,7 +139,7 @@ async function serveTileJSON(origin: string): Promise<Response> {
   try {
     const json = JSON.parse(raw.toString("utf8"));
     if (Array.isArray(json.tiles)) {
-      json.tiles = json.tiles.map((u: string) => u.replace(TILES_UPSTREAM, origin + "/api/tiles"));
+      json.tiles = json.tiles.map((u: string) => u.replace(TILES_UPSTREAM, "/api/tiles"));
     }
     return new Response(JSON.stringify(json), {
       headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" },

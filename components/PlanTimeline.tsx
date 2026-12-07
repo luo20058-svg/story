@@ -6,6 +6,7 @@
 // - 支持拖拽排序（同 Day 内）与跨 Day 移动（拖到另一个 Day 的列表）
 // - 每个 Day 底部「+ 添加地点」
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PlaceSearch } from "./PlaceSearch";
 import { LandmarkGlyph } from "./LandmarkMarker";
@@ -114,7 +115,7 @@ export function PlanTimeline({
                         <LandmarkGlyph icon={spec.icon} size={28} />
                       </span>
                       <div className="stop-info">
-                        <span className="stop-name">{stop.name}</span>
+                        <span className="stop-name">{stop.name}{stop.planningLocked && <small> · 已锁定{stop.visitTime ? ` ${stop.visitTime}` : ""}</small>}</span>
                         <span className="stop-meta font-mono muted">
                           {[stop.city, STOP_TYPE_LABEL[refineType(stop.name, stop.type)]].filter(Boolean).join(" · ")}
                         </span>
@@ -137,6 +138,10 @@ export function PlanTimeline({
                       onAddFiles={(files) => onAddMedia?.(stop.id, files)}
                       onRemove={(mediaId) => onRemoveMedia?.(stop.id, mediaId)}
                     />
+
+                    <Link className="stop-journal-link" href={`/trip/${trip.id}/journal?stop=${encodeURIComponent(stop.id)}`}>
+                      {stop.journalNote ? "查看或编辑这一站的记录" : "记录这一站"}
+                    </Link>
 
                     {/* 交通方式只在「同一天内还有下一个节点」时显示；
                         每天的最后一个节点不翻篇到明天，后面没有了就不显示 */}

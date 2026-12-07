@@ -1,5 +1,6 @@
 "use client";
 
+import { tripCity } from "@/lib/cityTheme";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -178,7 +179,7 @@ export default function PlayPage() {
   }
 
   return (
-    <main className="play">
+    <main className="play city-surface" data-city-theme={tripCity(trip)?.id}>
       <TravelMap
         trip={trip}
         // 非当天的地点淡化、当前点置顶，观众一眼认出当天路线

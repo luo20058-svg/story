@@ -10,6 +10,7 @@
 // ============================================================
 
 import { promises as fs } from "fs";
+import type { FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "path";
 
@@ -67,19 +68,22 @@ export async function writeMedia(id: string, buf: Buffer, meta: MediaSidecar): P
   await writeFileAtomic(sidecarPath(id), JSON.stringify(meta));
 }
 
-export async function readMedia(
+export async function openMedia(
   id: string
-): Promise<{ buf: Buffer; meta: MediaSidecar } | null> {
+): Promise<{ file: FileHandle; size: number; meta: MediaSidecar } | null> {
+  let file: FileHandle | undefined;
   try {
-    const buf = await fs.readFile(mediaPath(id));
+    file = await fs.open(mediaPath(id), "r");
+    const { size } = await file.stat();
     let meta: MediaSidecar = { contentType: "application/octet-stream", name: id };
     try {
       meta = JSON.parse(await fs.readFile(sidecarPath(id), "utf-8"));
     } catch {
       // 元数据丢了也能出流
     }
-    return { buf, meta };
+    return { file, size, meta };
   } catch {
+    await file?.close().catch(() => {});
     return null;
   }
 }

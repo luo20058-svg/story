@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { AppAgentBridge } from "@/components/AppAgentBridge";
-import { SyncStatus } from "@/components/SyncStatus";
-import { AgentActivityPanel } from "@/components/AgentActivityPanel";
+import { EditorShell } from "@/components/EditorShell";
 
 export const metadata: Metadata = {
   title: "Travel Story — 你的旅行计划，本身就是纪录片脚本",
@@ -13,7 +11,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-CN">
-      <body><AppAgentBridge>{children}<SyncStatus /><AgentActivityPanel /></AppAgentBridge></body>
+      <body><EditorShell>{children}</EditorShell></body>
     </html>
   );
 }
